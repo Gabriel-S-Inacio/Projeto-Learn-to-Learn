@@ -1,0 +1,23 @@
+.billing-layout { display: grid; gap: var(--space-6); margin-block: var(--space-6); }
+.billing-panel, .billing-student { padding: var(--space-5); border: 1px solid var(--color-border); border-radius: var(--radius-card); background: var(--color-surface); min-width: 0; }
+.billing-student { margin-bottom: var(--space-6); }
+.billing-panel h2, .billing-student h2 { color: var(--color-primary); font-family: var(--font-editorial); font-size: 1.8rem; }
+.billing-panel p, .billing-student p { margin-block: var(--space-3); color: var(--color-muted-text); font-size: .85rem; line-height: 1.6; overflow-wrap: anywhere; }
+.billing-form { display: grid; gap: var(--space-4); margin-block: var(--space-5); }
+.billing-form label { display: grid; gap: 6px; font-size: .8rem; color: var(--color-primary); }
+.billing-form input:not([type=checkbox]), .billing-form select, .billing-form textarea { width: 100%; min-width: 0; min-height: 44px; padding: 10px; font: inherit; color: var(--color-primary); background: var(--color-surface); border: 1px solid var(--color-border); border-radius: 10px; }
+.billing-form__check { display: flex !important; align-items: center; }
+.billing-list { display: grid; gap: var(--space-4); margin-block: var(--space-4); }
+.billing-invoice { padding: var(--space-4); border: 1px solid var(--color-border); border-radius: var(--radius-base); overflow-wrap: anywhere; }
+.billing-invoice h3 { color: var(--color-primary); }
+.billing-invoice summary { cursor: pointer; color: var(--color-primary); padding-block: 12px; }
+.billing-invoice ol { padding-left: 20px; font-size: .8rem; }
+.billing-invoice li { margin-bottom: var(--space-3); }
+.billing-invoice small { display: block; color: var(--color-muted-text); margin-top: 4px; }
+.billing-status { display: inline-block; padding: 5px 10px; border-radius: var(--radius-pill); background: var(--color-muted); }
+.billing-status--paid { color: #20533b !important; background: #d7ead9; }
+.billing-status--delinquent { color: #7b3030 !important; background: #f4e3e3; }
+.billing-status--overdue { color: #705400 !important; background: #fff4b2; }
+.billing-heading { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: var(--space-3); }
+.billing-pix { overflow-wrap: anywhere; }
+@media(min-width:1000px){.billing-layout { grid-template-columns: repeat(2,minmax(0,1fr)); }}

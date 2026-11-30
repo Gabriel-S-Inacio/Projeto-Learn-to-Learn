@@ -2,7 +2,7 @@ import { Router } from 'express'
 import { z } from 'zod'
 import { authenticate, authorize } from '../auth/middleware.js'
 import { pool } from '../db/client.js'
-import { asyncHandler } from '../http/errors.js'
+import { AppError, asyncHandler } from '../http/errors.js'
 import { cancelBooking, createBooking, getBookingEligibility, rescheduleBooking } from './service.js'
 
 const idSchema = z.coerce.number().int().positive()
@@ -11,6 +11,7 @@ const createSchema = z.object({
   sessionId: z.string().trim().min(8).max(128).regex(/^[a-zA-Z0-9_-]+$/).optional(),
 }).strict()
 const rescheduleSchema = z.object({ newSlotId: z.number().int().positive() })
+const dateFilterSchema = z.iso.date().refine((value) => !value.startsWith('0000-')).optional()
 
 export const bookingsRouter = Router()
 bookingsRouter.use(authenticate, authorize('STUDENT'))
@@ -22,6 +23,9 @@ bookingsRouter.post('/', asyncHandler(async (request, response) => {
 }))
 
 bookingsRouter.get('/me', asyncHandler(async (request, response) => {
+  const date = dateFilterSchema.safeParse(request.query.date)
+  if (!date.success) throw new AppError(400, 'INVALID_DATE', 'Informe uma data válida no formato YYYY-MM-DD.')
+
   const result = await pool.query<{
     booking_id: number
     slot_id: number
@@ -37,8 +41,9 @@ bookingsRouter.get('/me', asyncHandler(async (request, response) => {
      FROM lesson_bookings b
      JOIN lesson_slots s ON s.id = b.slot_id
      WHERE b.student_id = $1
+     ${date.data === undefined ? '' : "AND (s.starts_at AT TIME ZONE 'America/Sao_Paulo')::date = $2::date"}
      ORDER BY s.starts_at ASC`,
-    [request.auth!.userId],
+    date.data === undefined ? [request.auth!.userId] : [request.auth!.userId, date.data],
   )
   response.json({ lessons: result.rows.map((row) => ({
     bookingId: row.booking_id,

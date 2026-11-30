@@ -16,7 +16,7 @@ export default function MobileNav({ isOpen, onNavigate }) {
         ))}
         {status === 'authenticated' ? (
           <>
-            <NavLink className="mobile-nav__link" onClick={onNavigate} to={user.role === 'ADMIN' ? '/admin/agenda' : '/minhas-aulas'}>{user.role === 'ADMIN' ? 'Administração' : 'Minhas aulas'}</NavLink>
+            {user.role === 'STUDENT' && <NavLink className="mobile-nav__link" onClick={onNavigate} to="/minhas-aulas">Minhas aulas</NavLink>}
             <NavLink className="mobile-nav__link" onClick={onNavigate} to="/minha-conta">Minha conta</NavLink>
           </>
         ) : <NavLink className="mobile-nav__link" onClick={onNavigate} to="/login">Entrar</NavLink>}

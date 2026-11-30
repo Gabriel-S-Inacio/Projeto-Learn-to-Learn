@@ -1,0 +1,9 @@
+.calendar-integration__status { width: fit-content; padding: 6px 12px; border-radius: var(--radius-pill); font-size: .8rem; font-weight: 800; }
+.calendar-integration .calendar-integration__status--connected { color: var(--color-primary); background: var(--color-soft-green); }
+.calendar-integration .calendar-integration__status--disconnected { color: #4d5861; background: #e5eaed; }
+.calendar-integration .calendar-integration__status--error { color: #8c3434; background: #fff1f1; }
+.calendar-integration__account { overflow-wrap: anywhere; }
+.calendar-integration__actions { display: grid; gap: var(--space-2); margin-top: var(--space-5); }
+.calendar-integration .calendar-integration__actions .button { margin-top: 0; }
+.calendar-integration .calendar-integration__feedback { margin-top: var(--space-4); }
+.calendar-integration select { min-width: 0; }

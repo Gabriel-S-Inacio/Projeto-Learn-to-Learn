@@ -1,9 +1,11 @@
+import { assertCanBook, isBillingBlocked, BILLING_BLOCK_MESSAGE } from '../billing/service.js'
 import type { PoolClient } from 'pg'
 import { pool } from '../db/client.js'
 import { AppError } from '../http/errors.js'
 import { ensureLeadForUser } from '../leads/service.js'
 import { recordAnalyticsEvent } from '../analytics/service.js'
 import { notificationService } from '../notifications/service.js'
+import { queueCalendarBooking, syncCalendar } from '../googleCalendar/service.js'
 
 type LessonType = 'TRIAL' | 'REGULAR'
 const TRIAL_COMPLETED_MESSAGE = 'Sua aula experimental já foi concluída. Aguarde a liberação das aulas regulares pela administração.'
@@ -25,6 +27,7 @@ async function transaction<T>(operation: (client: PoolClient) => Promise<T>) {
 
 export async function createBooking(studentId: number, slotId: number, sessionId?: string) {
   const result = await transaction(async (client) => {
+    await assertCanBook(client,studentId)
     const slotResult = await client.query<{ id: number }>(
       `UPDATE lesson_slots
        SET status = 'BOOKED', updated_at = now()
@@ -39,11 +42,11 @@ export async function createBooking(studentId: number, slotId: number, sessionId
       throw new AppError(409, 'SLOT_UNAVAILABLE', 'Este horário não está mais disponível.')
     }
 
-    const lead = await client.query<{ status: string }>(
-      'SELECT status FROM leads WHERE converted_user_id = $1 LIMIT 1 FOR SHARE',
+    const lead = await client.query<{ enrolled: boolean }>(
+      'SELECT s.enrolled FROM leads l JOIN lead_stages s ON s.code=l.status WHERE l.converted_user_id = $1 LIMIT 1 FOR SHARE OF l',
       [studentId],
     )
-    const lessonType: LessonType = lead.rows[0]?.status === 'CONVERTED' ? 'REGULAR' : 'TRIAL'
+    const lessonType: LessonType = lead.rows[0]?.enrolled ? 'REGULAR' : 'TRIAL'
     if (lessonType === 'TRIAL') {
       const completedTrial = await client.query(
         `SELECT 1
@@ -70,9 +73,11 @@ export async function createBooking(studentId: number, slotId: number, sessionId
       eventName: 'booking_completed', userId: studentId, leadId, sessionId,
       metadata: { bookingId: booking.rows[0]!.id, slotId },
     })
+    await queueCalendarBooking(client, booking.rows[0]!.id)
     return { bookingId: booking.rows[0]!.id, slotId, type: booking.rows[0]!.type }
   })
   await notificationService.sendBookingConfirmation(result.bookingId)
+  await syncCalendar(result.bookingId)
   return result
 }
 
@@ -81,7 +86,7 @@ export function isAtLeast24HoursAway(startsAt: Date, now = new Date()) {
 }
 
 export async function cancelBooking(studentId: number, bookingId: number, now = new Date()) {
-  return transaction(async (client) => {
+  await transaction(async (client) => {
     const result = await client.query<{
       id: number
       student_id: number
@@ -105,6 +110,7 @@ export async function cancelBooking(studentId: number, bookingId: number, now = 
       throw new AppError(409, 'CANCELLATION_WINDOW_CLOSED', 'Cancelamentos são permitidos até 24 horas antes da aula.')
     }
 
+    await queueCalendarBooking(client, bookingId, true)
     await client.query('DELETE FROM lesson_bookings WHERE id = $1', [bookingId])
     await client.query(
       `UPDATE lesson_slots SET status = 'AVAILABLE', updated_at = now()
@@ -112,10 +118,11 @@ export async function cancelBooking(studentId: number, bookingId: number, now = 
       [booking.slot_id],
     )
   })
+  await syncCalendar(bookingId)
 }
 
 export async function rescheduleBooking(studentId: number, bookingId: number, newSlotId: number, now = new Date()) {
-  return transaction(async (client) => {
+  const result = await transaction(async (client) => {
     const result = await client.query<{
       id: number
       student_id: number
@@ -159,13 +166,17 @@ export async function rescheduleBooking(studentId: number, bookingId: number, ne
        WHERE id = $1 AND status = 'BOOKED'`,
       [booking.slot_id],
     )
+    await queueCalendarBooking(client, bookingId)
     return { bookingId, slotId: newSlotId, type: booking.type }
   })
+  await syncCalendar(bookingId)
+  return result
 }
 
 export async function getBookingEligibility(studentId: number) {
-  const result = await pool.query<{ lead_status: string | null; has_completed_trial: boolean }>(
-    `SELECT l.status AS lead_status,
+  if(await isBillingBlocked(studentId)) return {canBook:false,nextLessonType:null,message:BILLING_BLOCK_MESSAGE}
+  const result = await pool.query<{ enrolled: boolean | null; has_completed_trial: boolean }>(
+    `SELECT stage.enrolled,
             EXISTS (
               SELECT 1
               FROM lesson_bookings b
@@ -175,11 +186,12 @@ export async function getBookingEligibility(studentId: number) {
             ) AS has_completed_trial
      FROM users u
      LEFT JOIN leads l ON l.converted_user_id = u.id
+     LEFT JOIN lead_stages stage ON stage.code = l.status
      WHERE u.id = $1`,
     [studentId],
   )
   const state = result.rows[0]
-  if (state?.lead_status === 'CONVERTED') {
+  if (state?.enrolled) {
     return { canBook: true, nextLessonType: 'REGULAR' as const, message: null }
   }
   if (state?.has_completed_trial) {

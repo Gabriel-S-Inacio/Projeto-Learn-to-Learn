@@ -27,6 +27,14 @@ const environmentSchema = z.object({
   RESEND_API_KEY: optionalEnvironmentValue(z.string().min(8)),
   EMAIL_FROM: optionalEnvironmentValue(z.string().min(3).max(320)),
   WHATSAPP_PROVIDER: z.enum(['disabled']).default('disabled'),
+  GOOGLE_CLIENT_ID: optionalEnvironmentValue(z.string().min(1)),
+  GOOGLE_CLIENT_SECRET: optionalEnvironmentValue(z.string().min(1)),
+  GOOGLE_REDIRECT_URI: optionalEnvironmentValue(z.string().url().refine((value) => {
+    const url = new URL(value)
+    return url.protocol === 'https:' || (url.protocol === 'http:' && ['localhost', '127.0.0.1'].includes(url.hostname))
+  }, 'Use HTTPS ou localhost no redirecionamento OAuth.')),
+  GOOGLE_TOKEN_ENCRYPTION_KEY: optionalEnvironmentValue(z.string().refine((value) => /^[A-Za-z0-9+/]{43}=$/.test(value) && Buffer.from(value, 'base64').length === 32, 'Use uma chave de 32 bytes em base64.')),
+  GOOGLE_CALENDAR_ACCOUNT_EMAIL: z.email().default('learntolearn.adm@gmail.com'),
 })
 
 const environment = environmentSchema.parse(process.env)

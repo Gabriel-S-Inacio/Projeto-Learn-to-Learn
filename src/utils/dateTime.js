@@ -40,6 +40,21 @@ export function scheduleDayKey(value) {
   return `${values.year}-${values.month}-${values.day}`
 }
 
+export function scheduleMonthKey(value = new Date()) {
+  return scheduleDayKey(value).slice(0, 7)
+}
+
+export function shiftScheduleMonth(month, offset) {
+  const [year, monthNumber] = month.split('-').map(Number)
+  const date = new Date(Date.UTC(year, monthNumber - 1 + offset, 1))
+  return date.toISOString().slice(0, 7)
+}
+
+export function formatScheduleMonth(month) {
+  return new Intl.DateTimeFormat('pt-BR', { timeZone, month: 'long', year: 'numeric' })
+    .format(new Date(`${month}-15T12:00:00Z`))
+}
+
 export function toSaoPauloIso(localDateTime) {
   return `${localDateTime}:00-03:00`
 }

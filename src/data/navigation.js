@@ -1,4 +1,5 @@
 export const publicNavigation = [
+  { label: 'Planos', to: '/planos' },
   { label: 'Método', to: '/metodo' },
   { label: 'Como Funciona', to: '/como-funciona' },
   { label: 'Conteúdos', to: '/conteudos' },

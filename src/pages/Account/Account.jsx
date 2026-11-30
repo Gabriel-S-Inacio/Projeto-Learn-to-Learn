@@ -4,10 +4,14 @@ import Eyebrow from '../../components/ui/Eyebrow'
 import StatePanel from '../../components/ui/StatePanel'
 import { useAuth } from '../../context/AuthContext'
 import { changePassword, updateProfile } from '../../services/authService'
+import { getOwnPlan } from '../../services/planService'
+import PlanDetails from '../../components/shared/PlanDetails'
+import '../Plans/Plans.css'
 import './Account.css'
 
 export default function Account() {
   const { status, user, setUser } = useAuth()
+  const [assignment,setAssignment]=useState({loading:true,value:null,error:null})
   const [profile, setProfile] = useState({ email: '', phone: '' })
   const [passwords, setPasswords] = useState({ currentPassword: '', newPassword: '', confirmation: '' })
   const [profileFeedback, setProfileFeedback] = useState(null)
@@ -17,6 +21,12 @@ export default function Account() {
   useEffect(() => {
     if (user) setProfile({ email: user.email, phone: user.phone || '' })
   }, [user])
+
+  function loadPlan() {
+    setAssignment(current=>({...current,loading:true,error:null}))
+    getOwnPlan().then(result=>setAssignment({loading:false,value:result.assignment,error:null})).catch(error=>setAssignment({loading:false,value:null,error}))
+  }
+  useEffect(()=>{if(status==='authenticated' && user?.role==='STUDENT') loadPlan()},[status,user?.role])
 
   function updateProfileField(event) {
     setProfile((current) => ({ ...current, [event.target.name]: event.target.value }))
@@ -71,6 +81,9 @@ export default function Account() {
         <h1>Seus dados e sua segurança.</h1>
         <p>Atualize apenas as informações necessárias para manter seu acesso e seu contato em dia.</p>
       </section>
+      {user.role==='STUDENT' && <section className="account-card container container--narrow" aria-label="Meu plano"><h2>Meu plano</h2>
+        {assignment.loading ? <p>Carregando plano...</p> : assignment.error ? <><p role="alert">{assignment.error.message}</p><Button variant="outline" onClick={loadPlan}>Tentar novamente</Button></> : assignment.value ? <><h3>{assignment.value.plan.name}</h3><PlanDetails plan={assignment.value.plan} /></> : <p>Nenhum plano vinculado. Converse com o professor para definir sua modalidade.</p>}
+      </section>}
       <div className="account-grid container container--narrow">
         <section className="account-card" aria-labelledby="account-data-title">
           <div><span className="account-card__kicker">Dados da conta</span><h2 id="account-data-title">Informações de contato</h2></div>

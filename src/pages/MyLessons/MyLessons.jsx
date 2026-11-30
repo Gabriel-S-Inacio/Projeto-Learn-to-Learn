@@ -8,6 +8,7 @@ import { useAuth } from '../../context/AuthContext'
 import { cancelBooking, getMyBookings, rescheduleBooking } from '../../services/bookingService'
 import { getAvailableSlots } from '../../services/scheduleService'
 import { canChangeBooking, formatScheduleDate, formatShortDate, formatTime } from '../../utils/dateTime'
+import StudentFinance from '../../components/shared/StudentFinance'
 import './MyLessons.css'
 
 const typeLabels = {
@@ -89,6 +90,7 @@ export default function MyLessons() {
         <p>Aqui ficam os encontros que você já confirmou e os próximos passos da sua jornada.</p>
       </section>
       <section className="lessons-content container container--narrow">
+        {authStatus === 'authenticated' && user.role === 'STUDENT' && <StudentFinance />}
         {feedback && <p className={`lessons-feedback lessons-feedback--${feedback.tone}`} role="status">{feedback.message}</p>}
         {authStatus === 'loading' && <StatePanel title="Carregando sua área..."><span className="schedule-spinner" /></StatePanel>}
         {authStatus === 'anonymous' && <StatePanel icon={LogIn} title="Entre para ver suas aulas." tone="muted"><Button to="/login?redirect=/minhas-aulas">Entrar na minha conta</Button></StatePanel>}

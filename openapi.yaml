@@ -1,0 +1,432 @@
+openapi: 3.0.3
+info:
+  title: Learn to Learn English API
+  version: 0.1.0
+  description: |
+    Documentação das reservas de aulas do projeto Learn to Learn English
+    (learn-to-learn-web / learn-to-learn-backend). Versão conforme backend/package.json.
+    Contratos extraídos de backend/src/bookings/routes.ts e service.ts,
+    auth/middleware.ts, auth/session.ts, db/schema.ts e http/errors.ts.
+
+    As três operações exigem sessão válida de um usuário com papel STUDENT.
+    O cookie HttpOnly ltl_session é emitido pelo login POST /api/auth/login.
+    Autenticação por cookie não pode ser preenchida manualmente pelo botão
+    Authorize do Swagger UI; o navegador precisa ter uma sessão válida.
+
+    GET /bookings/me aceita filtro opcional date pela data de início da aula
+    no fuso America/Sao_Paulo. Sem o filtro, retorna todas as aulas do aluno.
+servers:
+  - url: http://localhost:3001/api
+    description: Servidor local conforme README.md, config.ts e docker-compose.yml.
+tags:
+  - name: Reservas
+    description: Reservas e cancelamentos de aulas do aluno autenticado.
+security:
+  - sessionCookie: []
+paths:
+  /bookings/me:
+    get:
+      tags: [Reservas]
+      operationId: listarMinhasReservas
+      summary: Listar as aulas do aluno autenticado
+      description: |
+        Retorna lessons em ordem crescente de startsAt, incluindo registros com
+        cancelamento administrativo. O filtro opcional date considera a data de
+        início da aula no fuso America/Sao_Paulo, independentemente do fuso do servidor.
+        Quando omitido, todas as aulas do aluno são retornadas.
+        O aluno é identificado exclusivamente pela sessão.
+      parameters:
+        - name: date
+          in: query
+          required: false
+          description: Data de início da aula em America/Sao_Paulo, no formato YYYY-MM-DD (ano de 0001 a 9999). Deve ser uma data de calendário válida; valores vazios, repetidos ou com horário são inválidos.
+          schema:
+            type: string
+            format: date
+            example: '2026-12-10'
+      responses:
+        '200':
+          description: Lista de aulas; lessons pode ser um array vazio.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MinhasReservasResponse'
+        '400':
+          description: INVALID_DATE — Parâmetro date inválido.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErroResponse'
+              example:
+                error:
+                  code: INVALID_DATE
+                  message: Informe uma data válida no formato YYYY-MM-DD.
+        '401':
+          $ref: '#/components/responses/NaoAutenticado'
+        '403':
+          $ref: '#/components/responses/SemPermissao'
+        '500':
+          $ref: '#/components/responses/ErroInterno'
+  /bookings:
+    post:
+      tags: [Reservas]
+      operationId: criarReserva
+      summary: Reservar um horário de aula
+      description: |
+        Exige horário futuro, AVAILABLE e com type nulo. O servidor define o tipo
+        REGULAR quando o lead do aluno está CONVERTED; nos demais casos, TRIAL.
+        Uma aula experimental já concluída impede outra reserva TRIAL.
+        sessionId é opcional e usado no registro de analytics.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CriarReservaInput'
+      responses:
+        '201':
+          description: Reserva criada.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CriarReservaResponse'
+        '401':
+          $ref: '#/components/responses/NaoAutenticado'
+        '403':
+          $ref: '#/components/responses/SemPermissao'
+        '404':
+          description: SLOT_NOT_FOUND — Horário não encontrado.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErroResponse'
+              example:
+                error:
+                  code: SLOT_NOT_FOUND
+                  message: Horário não encontrado.
+        '409':
+          description: |
+            SLOT_UNAVAILABLE — Este horário não está mais disponível.
+            TRIAL_ALREADY_COMPLETED — Sua aula experimental já foi concluída.
+            Aguarde a liberação das aulas regulares pela administração.
+            CONFLICT — Este registro já existe ou não está mais disponível.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErroResponse'
+              example:
+                error:
+                  code: SLOT_UNAVAILABLE
+                  message: Este horário não está mais disponível.
+        '422':
+          $ref: '#/components/responses/DadosInvalidos'
+        '500':
+          $ref: '#/components/responses/ErroInterno'
+  /bookings/{id}:
+    delete:
+      tags: [Reservas]
+      operationId: cancelarReserva
+      summary: Cancelar uma reserva do aluno
+      description: |
+        Exige reserva pertencente ao aluno, horário com status BOOKED e início
+        com antecedência de pelo menos 24 horas. Remove a reserva e libera o
+        horário, alterando seu status para AVAILABLE.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: Identificador inteiro positivo da reserva (bookingId).
+          schema:
+            type: integer
+            minimum: 1
+            example: 42
+      responses:
+        '204':
+          description: Reserva cancelada; resposta sem corpo.
+        '401':
+          $ref: '#/components/responses/NaoAutenticado'
+        '403':
+          description: |
+            FORBIDDEN — Esta reserva pertence a outro aluno.
+            Também ocorre quando o usuário autenticado não tem papel STUDENT.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErroResponse'
+              example:
+                error:
+                  code: FORBIDDEN
+                  message: Esta reserva pertence a outro aluno.
+        '404':
+          description: BOOKING_NOT_FOUND — Reserva não encontrada.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErroResponse'
+              example:
+                error:
+                  code: BOOKING_NOT_FOUND
+                  message: Reserva não encontrada.
+        '409':
+          description: |
+            BOOKING_NOT_ACTIVE — Esta reserva não pode mais ser cancelada.
+            CANCELLATION_WINDOW_CLOSED — Cancelamentos são permitidos até 24 horas antes da aula.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErroResponse'
+              example:
+                error:
+                  code: CANCELLATION_WINDOW_CLOSED
+                  message: Cancelamentos são permitidos até 24 horas antes da aula.
+        '422':
+          $ref: '#/components/responses/DadosInvalidos'
+        '500':
+          $ref: '#/components/responses/ErroInterno'
+components:
+  securitySchemes:
+    sessionCookie:
+      type: apiKey
+      in: cookie
+      name: ltl_session
+      description: Cookie HttpOnly de sessão válida; exige usuário com papel STUDENT.
+  responses:
+    NaoAutenticado:
+      description: |
+        UNAUTHORIZED — Faça login para continuar.
+        Para sessão inválida ou expirada, Sua sessão expirou. Entre novamente.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErroResponse'
+          example:
+            error:
+              code: UNAUTHORIZED
+              message: Faça login para continuar.
+    SemPermissao:
+      description: FORBIDDEN — Você não tem permissão para esta ação.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErroResponse'
+          example:
+            error:
+              code: FORBIDDEN
+              message: Você não tem permissão para esta ação.
+    DadosInvalidos:
+      description: VALIDATION_ERROR — Corpo ou identificador de caminho inválido.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErroValidacaoResponse'
+    ErroInterno:
+      description: INTERNAL_ERROR — Não foi possível concluir a operação.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErroResponse'
+          example:
+            error:
+              code: INTERNAL_ERROR
+              message: Não foi possível concluir a operação.
+  schemas:
+    CriarReservaInput:
+      type: object
+      additionalProperties: false
+      required: [slotId]
+      properties:
+        slotId:
+          type: integer
+          minimum: 1
+          description: Identificador do horário que será reservado.
+          example: 18
+        sessionId:
+          type: string
+          minLength: 8
+          maxLength: 128
+          pattern: '^[a-zA-Z0-9_-]+$'
+          description: Identificador opcional de analytics; espaços externos são removidos.
+          example: sessao_aluno_20261128
+      example:
+        slotId: 18
+        sessionId: sessao_aluno_20261128
+    ReservaCriada:
+      type: object
+      required: [bookingId, slotId, type]
+      properties:
+        bookingId:
+          type: integer
+          example: 42
+        slotId:
+          type: integer
+          example: 18
+        type:
+          type: string
+          enum: [TRIAL, REGULAR]
+          example: TRIAL
+      example:
+        bookingId: 42
+        slotId: 18
+        type: TRIAL
+    CriarReservaResponse:
+      type: object
+      required: [booking]
+      properties:
+        booking:
+          $ref: '#/components/schemas/ReservaCriada'
+      example:
+        booking:
+          bookingId: 42
+          slotId: 18
+          type: TRIAL
+    Cancelamento:
+      type: object
+      nullable: true
+      required: [reason, cancelledAt]
+      properties:
+        reason:
+          type: string
+          nullable: true
+          example: Indisponibilidade da professora na data agendada.
+        cancelledAt:
+          type: string
+          format: date-time
+          example: '2026-11-28T14:00:00.000Z'
+      example:
+        reason: Indisponibilidade da professora na data agendada.
+        cancelledAt: '2026-11-28T14:00:00.000Z'
+    AulaReservada:
+      type: object
+      required: [bookingId, slotId, startsAt, durationMinutes, type, status, cancellation]
+      properties:
+        bookingId:
+          type: integer
+          example: 42
+        slotId:
+          type: integer
+          example: 18
+        startsAt:
+          type: string
+          format: date-time
+          example: '2026-12-10T18:00:00.000Z'
+        durationMinutes:
+          type: integer
+          example: 60
+        type:
+          type: string
+          enum: [TRIAL, REGULAR]
+          example: TRIAL
+        status:
+          type: string
+          enum: [AVAILABLE, BOOKED, BLOCKED, COMPLETED, CANCELLED]
+          description: CANCELLED quando cancelled_at está preenchido; caso contrário, status do horário.
+          example: BOOKED
+        cancellation:
+          $ref: '#/components/schemas/Cancelamento'
+      example:
+        bookingId: 42
+        slotId: 18
+        startsAt: '2026-12-10T18:00:00.000Z'
+        durationMinutes: 60
+        type: TRIAL
+        status: BOOKED
+        cancellation: null
+    MinhasReservasResponse:
+      type: object
+      required: [lessons]
+      properties:
+        lessons:
+          type: array
+          items:
+            $ref: '#/components/schemas/AulaReservada'
+          example:
+            - bookingId: 42
+              slotId: 18
+              startsAt: '2026-12-10T18:00:00.000Z'
+              durationMinutes: 60
+              type: TRIAL
+              status: BOOKED
+              cancellation: null
+      example:
+        lessons:
+          - bookingId: 42
+            slotId: 18
+            startsAt: '2026-12-10T18:00:00.000Z'
+            durationMinutes: 60
+            type: TRIAL
+            status: BOOKED
+            cancellation: null
+    Erro:
+      type: object
+      required: [code, message]
+      properties:
+        code:
+          type: string
+          example: BOOKING_NOT_FOUND
+        message:
+          type: string
+          example: Reserva não encontrada.
+      example:
+        code: BOOKING_NOT_FOUND
+        message: Reserva não encontrada.
+    ErroResponse:
+      type: object
+      required: [error]
+      properties:
+        error:
+          $ref: '#/components/schemas/Erro'
+      example:
+        error:
+          code: BOOKING_NOT_FOUND
+          message: Reserva não encontrada.
+    DetalheValidacao:
+      type: object
+      required: [path, message]
+      properties:
+        path:
+          type: string
+          description: Caminho do campo inválido; pode ser vazio para erros na raiz.
+          example: slotId
+        message:
+          type: string
+          example: 'Too small: expected number to be >0'
+      example:
+        path: slotId
+        message: 'Too small: expected number to be >0'
+    ErroValidacao:
+      type: object
+      required: [code, message, details]
+      properties:
+        code:
+          type: string
+          enum: [VALIDATION_ERROR]
+          example: VALIDATION_ERROR
+        message:
+          type: string
+          example: Revise os dados informados.
+        details:
+          type: array
+          items:
+            $ref: '#/components/schemas/DetalheValidacao'
+          example:
+            - path: slotId
+              message: 'Too small: expected number to be >0'
+      example:
+        code: VALIDATION_ERROR
+        message: Revise os dados informados.
+        details:
+          - path: slotId
+            message: 'Too small: expected number to be >0'
+    ErroValidacaoResponse:
+      type: object
+      required: [error]
+      properties:
+        error:
+          $ref: '#/components/schemas/ErroValidacao'
+      example:
+        error:
+          code: VALIDATION_ERROR
+          message: Revise os dados informados.
+          details:
+            - path: slotId
+              message: 'Too small: expected number to be >0'

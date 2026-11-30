@@ -5,10 +5,12 @@ import ConfirmDialog from '../../components/ui/ConfirmDialog'
 import Button from '../../components/ui/Button'
 import Eyebrow from '../../components/ui/Eyebrow'
 import StatePanel from '../../components/ui/StatePanel'
+import { MonthNavigation, ScheduleLegend, ScheduleStatus } from '../../components/shared/ScheduleControls'
 import { useAuth } from '../../context/AuthContext'
 import { createBooking, getBookingEligibility } from '../../services/bookingService'
 import { getAvailableSlots } from '../../services/scheduleService'
-import { formatScheduleDate, formatTime, scheduleDayKey } from '../../utils/dateTime'
+import { formatScheduleDate, formatScheduleMonth, formatTime, scheduleDayKey, scheduleMonthKey } from '../../utils/dateTime'
+import { slotsInMonth } from '../../utils/scheduleView'
 import './Schedule.css'
 import { trackEvent } from '../../services/analyticsService'
 
@@ -17,6 +19,7 @@ export default function Schedule() {
   const [selectedSlot, setSelectedSlot] = useState(null)
   const [feedback, setFeedback] = useState(null)
   const [booking, setBooking] = useState(false)
+  const [month, setMonth] = useState(() => scheduleMonthKey())
   const [eligibility, setEligibility] = useState({ status: 'idle', canBook: true, nextLessonType: null, message: null })
   const { status: authStatus, user } = useAuth()
   const navigate = useNavigate()
@@ -66,16 +69,20 @@ export default function Schedule() {
     }
     if (selectedId && schedule.data.length) {
       const slot = schedule.data.find((item) => item.id === selectedId)
-      if (slot) setSelectedSlot(slot)
+      if (slot) {
+        setSelectedSlot(slot)
+        setMonth(scheduleMonthKey(slot.startsAt))
+      }
     }
   }, [authStatus, eligibility, schedule.data, searchParams, user])
 
-  const groups = useMemo(() => Object.values(schedule.data.reduce((result, slot) => {
+  const monthSlots = useMemo(() => slotsInMonth(schedule.data, month), [schedule.data, month])
+  const groups = useMemo(() => Object.values(monthSlots.reduce((result, slot) => {
     const key = scheduleDayKey(slot.startsAt)
     result[key] ||= { date: slot.startsAt, slots: [] }
     result[key].slots.push(slot)
     return result
-  }, {})), [schedule.data])
+  }, {})), [monthSlots])
 
   const bookingBlocked = authStatus === 'authenticated' && user.role === 'STUDENT'
     && eligibility.status === 'ready' && !eligibility.canBook
@@ -142,10 +149,12 @@ export default function Schedule() {
       <section className="schedule-content container">
         {bookingBlocked && <p className="schedule-feedback schedule-feedback--info" role="status">{eligibility.message}</p>}
         {feedback && <p className={`schedule-feedback schedule-feedback--${feedback.tone}`} role="status">{feedback.message}</p>}
+        <MonthNavigation month={month} onChange={setMonth} />
+        <ScheduleLegend publicOnly />
         {schedule.status === 'loading' && <StatePanel title="Carregando horários..."><span className="schedule-spinner" /></StatePanel>}
         {schedule.status === 'error' && <StatePanel title="Não foi possível carregar os horários." tone="error"><p>{schedule.error?.message || 'Tente novamente em instantes.'}</p><Button onClick={() => void loadSchedule()} type="button">Tentar novamente</Button></StatePanel>}
-        {schedule.status === 'empty' && <StatePanel icon={Clock} title="Novos horários em breve." tone="dashed"><p>A agenda de Douglas será publicada aqui. Enquanto isso, você pode conhecer o método e se preparar para o primeiro encontro.</p><Button to="/metodo">Conhecer o método</Button></StatePanel>}
-        {schedule.status === 'available' && (
+        {(schedule.status === 'empty' || schedule.status === 'available') && !monthSlots.length && <StatePanel icon={Clock} title="Nenhum horário disponível neste mês." tone="dashed"><p>Não há horários disponíveis em {formatScheduleMonth(month)}. Consulte outro mês para encontrar novos horários.</p><Button to="/metodo">Conhecer o método</Button></StatePanel>}
+        {schedule.status === 'available' && monthSlots.length > 0 && (
           <div className="schedule-grid">
             {groups.map((group) => (
               <article className="schedule-day" key={scheduleDayKey(group.date)}>
@@ -153,7 +162,7 @@ export default function Schedule() {
                 <div className="schedule-day__slots">
                   {group.slots.map((slot) => (
                     <div className="schedule-slot" key={slot.id}>
-                      <div><strong>{formatTime(slot.startsAt)}</strong><small>{slot.durationMinutes} minutos</small></div>
+                      <div><strong>{formatTime(slot.startsAt)}</strong><small>{slot.durationMinutes} minutos</small><ScheduleStatus status="AVAILABLE" /></div>
                       <Button disabled={bookingBlocked || checkingEligibility} onClick={() => chooseSlot(slot)} type="button" variant={authStatus === 'authenticated' ? 'solid' : 'muted'}>
                         {authStatus !== 'authenticated' ? 'Entrar' : bookingBlocked ? 'Indisponível' : checkingEligibility ? 'Verificando...' : 'Reservar'}
                       </Button>

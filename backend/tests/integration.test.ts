@@ -471,6 +471,110 @@ describe('ADMIN seed', () => {
   })
 })
 
+describe('student bookings date filter', () => {
+  async function insertBooking(studentId: number, startsAt: string) {
+    const slot = await pool.query<{ id: number }>(
+      "INSERT INTO lesson_slots (starts_at, duration_minutes, status) VALUES ($1, 60, 'BOOKED') RETURNING id",
+      [startsAt],
+    )
+    const booking = await pool.query<{ id: number }>(
+      "INSERT INTO lesson_bookings (slot_id, student_id, type) VALUES ($1, $2, 'TRIAL') RETURNING id",
+      [slot.rows[0]!.id, studentId],
+    )
+    return { bookingId: booking.rows[0]!.id, slotId: slot.rows[0]!.id }
+  }
+
+  it('filters at both Sao Paulo midnight boundaries and isolates students', async () => {
+    const { agent, user } = await registerStudent('date-filter@example.test')
+    const other = await registerStudent('other-date-filter@example.test')
+    await insertBooking(user.id, '2026-12-10T02:59:59.999Z')
+    const first = await insertBooking(user.id, '2026-12-10T03:00:00.000Z')
+    const last = await insertBooking(user.id, '2026-12-11T02:59:59.999Z')
+    await insertBooking(user.id, '2026-12-11T03:00:00.000Z')
+    await insertBooking(other.user.id, '2026-12-10T12:00:00.000Z')
+
+    const response = await agent.get('/api/bookings/me').query({ date: '2026-12-10' })
+    expect(response.status).toBe(200)
+    expect(response.body).toEqual({ lessons: [
+      { ...first, startsAt: '2026-12-10T03:00:00.000Z', durationMinutes: 60, type: 'TRIAL', status: 'BOOKED', cancellation: null },
+      { ...last, startsAt: '2026-12-11T02:59:59.999Z', durationMinutes: 60, type: 'TRIAL', status: 'BOOKED', cancellation: null },
+    ] })
+  })
+
+  it('preserves all dates, ordering and cancellation details when date is omitted', async () => {
+    const { agent, user } = await registerStudent('unfiltered@example.test')
+    const later = await insertBooking(user.id, '2026-12-12T18:00:00.000Z')
+    const earlier = await insertBooking(user.id, '2026-12-10T18:00:00.000Z')
+    await createAdmin('date-cancel-admin@example.test')
+    await pool.query(
+      `UPDATE lesson_bookings SET cancellation_reason = $1, cancelled_at = $2,
+         cancelled_by = (SELECT id FROM users WHERE email = 'date-cancel-admin@example.test')
+       WHERE id = $3`,
+      ['Indisponibilidade da professora.', '2026-12-09T12:00:00.000Z', earlier.bookingId],
+    )
+    const response = await agent.get('/api/bookings/me')
+    expect(response.status).toBe(200)
+    expect(response.body.lessons.map((lesson: { bookingId: number }) => lesson.bookingId)).toEqual([earlier.bookingId, later.bookingId])
+    expect(response.body.lessons[0]).toMatchObject({
+      status: 'CANCELLED',
+      cancellation: { reason: 'Indisponibilidade da professora.', cancelledAt: '2026-12-09T12:00:00.000Z' },
+    })
+    const filtered = await agent.get('/api/bookings/me').query({ date: '2026-12-10' })
+    expect(filtered.status).toBe(200)
+    expect(filtered.body.lessons).toEqual([response.body.lessons[0]])
+  })
+
+  it('returns an empty list when no reservation matches', async () => {
+    const { agent, user } = await registerStudent('empty-date@example.test')
+    await insertBooking(user.id, '2026-12-11T18:00:00.000Z')
+    const response = await agent.get('/api/bookings/me').query({ date: '2026-12-10' })
+    expect(response.status).toBe(200)
+    expect(response.body).toEqual({ lessons: [] })
+  })
+
+  it('accepts a real leap day', async () => {
+    const { agent, user } = await registerStudent('leap-date@example.test')
+    const booking = await insertBooking(user.id, '2028-03-01T02:30:00.000Z')
+    const response = await agent.get('/api/bookings/me').query({ date: '2028-02-29' })
+    expect(response.status).toBe(200)
+    expect(response.body.lessons.map((lesson: { bookingId: number }) => lesson.bookingId)).toEqual([booking.bookingId])
+  })
+
+  it('uses historical Sao Paulo daylight saving rules rather than a fixed UTC offset', async () => {
+    const { agent, user } = await registerStudent('historic-date@example.test')
+    const booking = await insertBooking(user.id, '2018-12-11T01:59:59.999Z')
+    await insertBooking(user.id, '2018-12-11T02:00:00.000Z')
+    const response = await agent.get('/api/bookings/me').query({ date: '2018-12-10' })
+    expect(response.status).toBe(200)
+    expect(response.body.lessons.map((lesson: { bookingId: number }) => lesson.bookingId)).toEqual([booking.bookingId])
+  })
+
+  it.each([
+    '', '2026-02-29', '2026-02-30', '2026-04-31', '2026-13-01', '2026-00-10',
+    '2026-12-00', '2026-12-32', '0000-01-01', '10000-01-01', '2026-1-01',
+    '10/12/2026', '2026-12-10T00:00:00Z', ' 2026-12-10 ', 'invalid',
+  ])('rejects invalid date %j with HTTP 400', async (date) => {
+    const { agent } = await registerStudent('invalid-date@example.test')
+    const response = await agent.get('/api/bookings/me').query({ date })
+    expect(response.status).toBe(400)
+    expect(response.body).toEqual({ error: { code: 'INVALID_DATE', message: 'Informe uma data válida no formato YYYY-MM-DD.' } })
+  })
+
+  it('rejects repeated date parameters', async () => {
+    const { agent } = await registerStudent('multiple-dates@example.test')
+    const response = await agent.get('/api/bookings/me?date=2026-12-10&date=2026-12-11')
+    expect(response.status).toBe(400)
+    expect(response.body.error.code).toBe('INVALID_DATE')
+  })
+
+  it('preserves authentication and STUDENT authorization before date validation', async () => {
+    expect((await request(app).get('/api/bookings/me?date=invalid')).status).toBe(401)
+    expect((await request(app).get('/api/bookings/me?date=2026-12-10').set('Cookie', 'ltl_session=expired')).status).toBe(401)
+    const admin = await createAdmin()
+    expect((await admin.get('/api/bookings/me?date=2026-12-10')).status).toBe(403)
+  })
+})
+
 describe('public schedule and booking', () => {
   it('returns only future AVAILABLE slots in chronological order without private data', async () => {
     const late = await createSlot(72)
@@ -1010,7 +1114,7 @@ describe('controlled lead status correction', () => {
     expect(reopened.body.lead).toMatchObject({
       id: leadId,
       status: 'TRIAL_COMPLETED',
-      allowedTransitions: ['CONVERTED', 'LOST'],
+      allowedTransitions: ['PROPOSAL_PRESENTED', 'CONVERTED', 'LOST'],
       allowedCorrections: [],
     })
 

@@ -15,6 +15,11 @@ import Register from '../pages/Auth/Register'
 import ForgotPassword from '../pages/Auth/ForgotPassword'
 import ResetPassword from '../pages/Auth/ResetPassword'
 import Account from '../pages/Account/Account'
+import Plans from '../pages/Plans/Plans'
+import AdminPlans from '../pages/Plans/AdminPlans'
+import AdminBilling from '../pages/Billing/AdminBilling'
+import RequireAdmin from './RequireAdmin'
+import Unsubscribe from '../pages/Auth/Unsubscribe'
 
 export default function AppRoutes() {
   return (
@@ -25,6 +30,7 @@ export default function AppRoutes() {
         <Route element={<HowItWorks />} path="como-funciona" />
         <Route element={<Contents />} path="conteudos" />
         <Route element={<About />} path="sobre" />
+        <Route element={<Plans />} path="planos" />
         <Route element={<Schedule />} path="agendar" />
         <Route element={<MyLessons />} path="minhas-aulas" />
         <Route element={<Login />} path="login" />
@@ -32,9 +38,15 @@ export default function AppRoutes() {
         <Route element={<ForgotPassword />} path="forgot-password" />
         <Route element={<ResetPassword />} path="reset-password" />
         <Route element={<Account />} path="minha-conta" />
+        <Route element={<Unsubscribe />} path="descadastro" />
       </Route>
-      <Route element={<AdminSchedule />} path="admin/agenda" />
-      <Route element={<AdminLeads />} path="admin/leads" />
+      <Route element={<Login administrative />} path="admin/login" />
+      <Route element={<RequireAdmin />}>
+        <Route element={<AdminSchedule />} path="admin/agenda" />
+        <Route element={<AdminLeads />} path="admin/leads" />
+        <Route element={<AdminPlans />} path="admin/planos" />
+        <Route element={<AdminBilling />} path="admin/financeiro" />
+      </Route>
       <Route element={<NotFound />} path="404" />
       <Route element={<NotFound />} path="*" />
     </Routes>

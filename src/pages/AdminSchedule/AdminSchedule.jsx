@@ -3,17 +3,20 @@ import { Link } from 'react-router-dom'
 import Button from '../../components/ui/Button'
 import ConfirmDialog from '../../components/ui/ConfirmDialog'
 import StatePanel from '../../components/ui/StatePanel'
+import { MonthNavigation, ScheduleLegend, ScheduleStatus, scheduleStatusLabels } from '../../components/shared/ScheduleControls'
+import GoogleCalendarIntegration from '../../components/shared/GoogleCalendarIntegration'
 import { useAuth } from '../../context/AuthContext'
 import { cancelAdminBooking, createAdminSlot, createRegularLesson, getAdminSchedule, getConvertedStudents, updateAdminSlot } from '../../services/adminScheduleService'
-import { formatScheduleDate, formatTime, toSaoPauloIso } from '../../utils/dateTime'
+import { formatScheduleDate, formatScheduleMonth, formatTime, scheduleMonthKey, toSaoPauloIso } from '../../utils/dateTime'
+import { slotDisplayStatus, slotsInMonth, summarizeSlots } from '../../utils/scheduleView'
 import './AdminSchedule.css'
 
-const statusLabels = {
-  AVAILABLE: 'Disponível',
-  BOOKED: 'Reservado',
-  BLOCKED: 'Bloqueado',
-  COMPLETED: 'Concluído',
-}
+const statusLabels = scheduleStatusLabels
+const scheduleTabs = [
+  { value: 'ALL', label: 'Todos' },
+  { value: 'AVAILABLE', label: 'Livres' },
+  { value: 'BOOKED', label: 'Reservados' },
+]
 
 const typeLabels = {
   TRIAL: 'Experimental',
@@ -44,6 +47,8 @@ export default function AdminSchedule() {
   const [busyAction, setBusyAction] = useState(null)
   const [cancelDialog, setCancelDialog] = useState(null)
   const [cancellationReason, setCancellationReason] = useState('')
+  const [month, setMonth] = useState(() => scheduleMonthKey())
+  const [activeTab, setActiveTab] = useState('ALL')
 
   const loadSchedule = useCallback(async () => {
     if (authStatus !== 'authenticated' || user.role !== 'ADMIN') return
@@ -71,10 +76,21 @@ export default function AdminSchedule() {
 
   useEffect(() => { void loadConvertedStudents() }, [loadConvertedStudents])
 
-  const summary = useMemo(() => schedule.data.reduce((totals, slot) => {
-    totals[slot.status] = (totals[slot.status] || 0) + 1
-    return totals
-  }, {}), [schedule.data])
+  const monthSlots = useMemo(() => slotsInMonth(schedule.data, month), [schedule.data, month])
+  const summary = useMemo(() => summarizeSlots(monthSlots), [monthSlots])
+  const visibleSlots = useMemo(() => monthSlots.filter((slot) => activeTab === 'ALL' || slotDisplayStatus(slot) === activeTab), [monthSlots, activeTab])
+
+  function handleTabKeyDown(event, index) {
+    let nextIndex
+    if (event.key === 'ArrowRight') nextIndex = (index + 1) % scheduleTabs.length
+    if (event.key === 'ArrowLeft') nextIndex = (index + scheduleTabs.length - 1) % scheduleTabs.length
+    if (event.key === 'Home') nextIndex = 0
+    if (event.key === 'End') nextIndex = scheduleTabs.length - 1
+    if (nextIndex === undefined) return
+    event.preventDefault()
+    setActiveTab(scheduleTabs[nextIndex].value)
+    event.currentTarget.parentElement.children[nextIndex].focus()
+  }
 
   function updateField(event) {
     setForm((current) => ({ ...current, [event.target.name]: event.target.value }))
@@ -164,44 +180,12 @@ export default function AdminSchedule() {
     }
   }
 
-  if (authStatus === 'loading') {
-    return <main className="admin-gate"><StatePanel title="Verificando acesso..."><span className="schedule-spinner" /></StatePanel></main>
-  }
-
-  if (authStatus === 'anonymous') {
-    return (
-      <main className="admin-gate">
-        <section aria-labelledby="admin-gate-title" className="admin-gate__content">
-          <span className="admin-brand">Learn to Learn</span>
-          <h1 id="admin-gate-title">Entre para continuar</h1>
-          <p>O painel do professor exige uma conta administrativa.</p>
-          <Button to="/login?redirect=/admin/agenda">Entrar</Button>
-          <Link to="/">Voltar ao site</Link>
-        </section>
-      </main>
-    )
-  }
-
-  if (user.role !== 'ADMIN') {
-    return (
-      <main className="admin-gate">
-        <section aria-labelledby="admin-gate-title" className="admin-gate__content">
-          <span className="admin-brand">Learn to Learn</span>
-          <h1 id="admin-gate-title">Acesso restrito</h1>
-          <p>Esta área está disponível somente para a administração.</p>
-          <Button to="/minhas-aulas">Ir para minhas aulas</Button>
-          <Link to="/">Voltar ao site</Link>
-        </section>
-      </main>
-    )
-  }
-
   return (
     <main className="admin-page">
       <header className="admin-header">
         <div>
           <Link className="admin-brand" to="/">Learn to Learn</Link>
-          <nav className="admin-nav"><Link className="is-active" to="/admin/agenda">Agenda</Link><Link to="/admin/leads">Leads</Link><Link to="/minha-conta">Minha conta</Link></nav>
+          <nav className="admin-nav"><Link className="is-active" to="/admin/agenda">Agenda</Link><Link to="/admin/leads">Funil</Link><Link to="/admin/planos">Planos</Link><Link to="/admin/financeiro">Financeiro</Link><Link to="/minha-conta">Minha conta</Link></nav>
         </div>
         <div className="admin-header__account">
           <span>{user.name}</span>
@@ -216,7 +200,7 @@ export default function AdminSchedule() {
             <h1>Agenda de aulas</h1>
             <p>Publique novos horários e acompanhe reservas sem expor dados dos alunos na agenda pública.</p>
           </div>
-          <div aria-label="Resumo da agenda" className="admin-summary">
+          <div aria-label={`Resumo de ${formatScheduleMonth(month)}`} className="admin-summary" role="group">
             {Object.entries(statusLabels).map(([status, label]) => (
               <div key={status}><strong>{summary[status] || 0}</strong><span>{label}</span></div>
             ))}
@@ -227,6 +211,7 @@ export default function AdminSchedule() {
 
         <section className="admin-layout">
           <div className="admin-create-column">
+            <GoogleCalendarIntegration refreshKey={schedule.data} />
             <aside className="admin-create">
               <h2>Novo horário</h2>
               <p>Crie horários disponíveis para agendamento dos alunos.</p>
@@ -294,16 +279,28 @@ export default function AdminSchedule() {
 
           <section className="admin-schedule" aria-labelledby="admin-schedule-title">
             <div className="admin-schedule__heading">
-              <div><h2 id="admin-schedule-title">Horários</h2><p>{schedule.data.length} registros na agenda</p></div>
+              <div><h2 id="admin-schedule-title">Horários</h2><p>{monthSlots.length} registros em {formatScheduleMonth(month)}</p></div>
               <Button disabled={schedule.status === 'loading'} onClick={() => void loadSchedule()} type="button" variant="outline">Atualizar</Button>
             </div>
 
+            <MonthNavigation month={month} onChange={setMonth} />
+            <ScheduleLegend />
+            <div aria-label="Filtrar horários do mês" className="admin-schedule-tabs" role="tablist">
+              {scheduleTabs.map((tab, index) => (
+                <button aria-controls="admin-schedule-results" aria-selected={activeTab === tab.value} id={`schedule-tab-${tab.value}`} key={tab.value} onClick={() => setActiveTab(tab.value)} onKeyDown={(event) => handleTabKeyDown(event, index)} role="tab" tabIndex={activeTab === tab.value ? 0 : -1} type="button">
+                  {tab.label} <span>{tab.value === 'ALL' ? monthSlots.length : summary[tab.value] || 0}</span>
+                </button>
+              ))}
+            </div>
+            <div aria-busy={schedule.status === 'loading'} aria-labelledby={`schedule-tab-${activeTab}`} id="admin-schedule-results" role="tabpanel" tabIndex={0}>
+            <p className="admin-schedule__count" role="status">{visibleSlots.length} horários nesta aba em {formatScheduleMonth(month)}.</p>
+
             {schedule.status === 'loading' && <StatePanel title="Carregando agenda..."><span className="schedule-spinner" /></StatePanel>}
             {schedule.status === 'error' && <StatePanel title="Não foi possível carregar a agenda." tone="error"><p>{schedule.error?.message}</p><Button onClick={() => void loadSchedule()} type="button">Tentar novamente</Button></StatePanel>}
-            {schedule.status === 'ready' && !schedule.data.length && <StatePanel title="Nenhum horário criado." tone="dashed"><p>Use o formulário para publicar o primeiro horário.</p></StatePanel>}
-            {schedule.status === 'ready' && schedule.data.length > 0 && (
+            {schedule.status === 'ready' && !visibleSlots.length && <StatePanel title={monthSlots.length ? 'Nenhum horário nesta aba.' : 'Nenhum horário neste mês.'} tone="dashed"><p>{monthSlots.length ? 'Escolha outra aba ou navegue para outro mês.' : `Não há horários em ${formatScheduleMonth(month)}. Use o formulário para criar um horário ou consulte outro mês.`}</p></StatePanel>}
+            {schedule.status === 'ready' && visibleSlots.length > 0 && (
               <div className="admin-slot-list">
-                {schedule.data.map((slot) => (
+                {visibleSlots.map((slot) => (
                   <article className="admin-slot" key={slot.id}>
                     <div className="admin-slot__time">
                       <strong>{formatScheduleDate(slot.startsAt)}</strong>
@@ -311,7 +308,7 @@ export default function AdminSchedule() {
                     </div>
                     <div className="admin-slot__badges">
                       {slot.booking && slot.type && <span className={`admin-type admin-type--${slot.type.toLowerCase()}`}>{typeLabels[slot.type]}</span>}
-                      <span className={`admin-status admin-status--${slot.booking?.cancellation ? 'cancelled' : slot.status.toLowerCase()}`}>{slot.booking?.cancellation ? 'Cancelado' : statusLabels[slot.status]}</span>
+                      <ScheduleStatus status={slotDisplayStatus(slot)} />
                     </div>
                     <div className="admin-slot__details">
                       {slot.booking ? (
@@ -336,6 +333,7 @@ export default function AdminSchedule() {
                 ))}
               </div>
             )}
+            </div>
           </section>
         </section>
       </div>

@@ -1,0 +1,13 @@
+.schedule-month { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-3); margin-bottom: var(--space-5); }
+.schedule-month strong { color: var(--color-primary); text-align: center; text-transform: capitalize; }
+.schedule-month .button { min-height: 44px; padding: 10px 14px; }
+.schedule-legend { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); margin-bottom: var(--space-5); color: var(--color-muted-text); font-size: .8rem; line-height: 1.5; }
+.schedule-status { display: inline-block; width: max-content; padding: 6px 10px; border-radius: var(--radius-pill); font-size: .68rem; font-weight: 800; letter-spacing: .05em; text-transform: uppercase; }
+.schedule-status--available { color: var(--color-primary); background: var(--color-soft-green); }
+.schedule-status--booked { color: #765f00; background: #fff4b2; }
+.schedule-status--blocked { color: #6b5353; background: #eee4e4; }
+.schedule-status--completed { color: #4d5861; background: #e5eaed; }
+.schedule-status--cancelled { color: #8c3434; background: #fff1f1; }
+@media (max-width: 480px) {
+  .schedule-month strong { order: -1; flex-basis: 100%; }
+}

@@ -37,14 +37,16 @@
 .admin-slot__time strong, .admin-slot__details strong { color: var(--color-primary); }
 .admin-slot__time span, .admin-slot__details span { margin-top: var(--space-1); color: var(--color-muted-text); font-size: .8rem; line-height: 1.5; }
 .admin-slot__badges { display: flex; flex-wrap: wrap; gap: var(--space-2); }
-.admin-status, .admin-type { width: max-content; padding: 6px 10px; border-radius: var(--radius-pill); font-size: .68rem; font-weight: 800; letter-spacing: .05em; text-transform: uppercase; }
+.admin-type { width: max-content; padding: 6px 10px; border-radius: var(--radius-pill); font-size: .68rem; font-weight: 800; letter-spacing: .05em; text-transform: uppercase; }
 .admin-type--trial { color: var(--color-primary); background: var(--color-soft-green); }
 .admin-type--regular { color: #3f4f75; background: #e8edfa; }
-.admin-status--available { color: var(--color-primary); background: var(--color-soft-green); }
-.admin-status--booked { color: #765f00; background: #fff4b2; }
-.admin-status--blocked { color: #6b5353; background: #eee4e4; }
-.admin-status--completed { color: #4d5861; background: #e5eaed; }
-.admin-status--cancelled { color: #8c3434; background: #fff1f1; }
+.admin-schedule { min-width: 0; }
+.admin-schedule-tabs { display: flex; flex-wrap: wrap; gap: var(--space-2); margin-bottom: var(--space-4); }
+.admin-schedule-tabs button { display: flex; align-items: center; gap: var(--space-2); min-height: 44px; padding: 10px 14px; border: 1px solid var(--color-border); border-radius: var(--radius-pill); color: var(--color-primary); background: var(--color-surface); cursor: pointer; font: inherit; font-size: .85rem; font-weight: 700; }
+.admin-schedule-tabs button[aria-selected="true"] { border-color: var(--color-primary); color: var(--color-surface); background: var(--color-primary); }
+.admin-schedule-tabs button span { font-variant-numeric: tabular-nums; }
+.admin-schedule__count { margin-bottom: var(--space-4); color: var(--color-muted-text); font-size: .8rem; line-height: 1.5; }
+.admin-slot__details { min-width: 0; overflow-wrap: anywhere; }
 .admin-slot__actions { display: flex; flex-wrap: wrap; justify-content: flex-start; gap: var(--space-2); }
 .admin-slot__actions .button { min-height: 38px; padding: 8px 14px; font-size: .75rem; }
 .admin-gate { display: grid; min-height: 100vh; place-items: center; padding: var(--space-5); background: var(--color-background); }
@@ -59,10 +61,15 @@
   .admin-gate__content h1 { font-size: 2rem; }
 }
 
+@media (max-width: 679px) {
+  .admin-page .admin-header { flex-wrap: wrap; }
+  .admin-page .admin-header > div { flex-wrap: wrap; }
+}
+
 @media (min-width: 680px) {
   .admin-header__account span { display: inline; }
-  .admin-summary { grid-template-columns: repeat(4, minmax(0, 1fr)); }
-  .admin-slot { grid-template-columns: minmax(180px, 1.2fr) auto minmax(190px, 1fr) auto; align-items: center; }
+  .admin-summary { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+  .admin-slot { grid-template-columns: minmax(0, 1fr) auto; align-items: center; }
   .admin-slot__actions { justify-content: flex-end; }
 }
 

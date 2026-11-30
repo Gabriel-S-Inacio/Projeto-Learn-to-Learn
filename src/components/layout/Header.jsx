@@ -40,7 +40,7 @@ export default function Header() {
         <div className="desktop-actions">
           {status === 'authenticated' ? (
             <>
-              <Link className="desktop-actions__login" to={user.role === 'ADMIN' ? '/admin/agenda' : '/minhas-aulas'}>{user.name.split(' ')[0]}</Link>
+              {user.role === 'STUDENT' ? <Link className="desktop-actions__login" to="/minhas-aulas">{user.name.split(' ')[0]}</Link> : <span className="desktop-actions__login">{user.name.split(' ')[0]}</span>}
               <Link className="desktop-actions__login" to="/minha-conta">Minha conta</Link>
               <button className="desktop-actions__logout" onClick={() => void signOut()} type="button">Sair</button>
             </>

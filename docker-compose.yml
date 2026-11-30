@@ -35,6 +35,11 @@ services:
       ADMIN_NAME: ${ADMIN_NAME:-}
       ADMIN_EMAIL: ${ADMIN_EMAIL:-}
       ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}
+      GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
+      GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
+      GOOGLE_REDIRECT_URI: ${GOOGLE_REDIRECT_URI:-}
+      GOOGLE_TOKEN_ENCRYPTION_KEY: ${GOOGLE_TOKEN_ENCRYPTION_KEY:-}
+      GOOGLE_CALENDAR_ACCOUNT_EMAIL: ${GOOGLE_CALENDAR_ACCOUNT_EMAIL:-learntolearn.adm@gmail.com}
     ports:
       - "3001:3001"
     command: ["sh", "-c", "node dist/scripts/migrate.js && node scripts/seed-admin.mjs && npm start"]

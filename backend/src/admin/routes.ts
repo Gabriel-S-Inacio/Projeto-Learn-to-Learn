@@ -5,9 +5,14 @@ import { pool } from '../db/client.js'
 import { AppError, asyncHandler } from '../http/errors.js'
 import { ensureLeadForUser } from '../leads/service.js'
 import { recordAnalyticsEvent } from '../analytics/service.js'
+import { adminPlansRouter, leadPlanRouter } from '../plans/routes.js'
+import { adminBillingRouter } from '../billing/routes.js'
+import { assertCanBook } from '../billing/service.js'
 import { adminLeadRouter } from './leadRoutes.js'
 import { cancelBookingAsAdmin } from './bookingService.js'
 import { notificationService } from '../notifications/service.js'
+import { googleCalendarRouter } from '../googleCalendar/routes.js'
+import { queueCalendarBooking, syncCalendar } from '../googleCalendar/service.js'
 
 const createSlotSchema = z.object({
   startsAt: z.iso.datetime({ offset: true }),
@@ -36,6 +41,10 @@ const cancelBookingSchema = z.object({
 
 export const adminRouter = Router()
 adminRouter.use(authenticate, authorize('ADMIN'))
+adminRouter.use('/google-calendar', googleCalendarRouter)
+adminRouter.use('/billing', adminBillingRouter)
+adminRouter.use('/plans', adminPlansRouter)
+adminRouter.use('/leads', leadPlanRouter)
 adminRouter.use('/leads', adminLeadRouter)
 
 adminRouter.get('/schedule', asyncHandler(async (_request, response) => {
@@ -87,7 +96,8 @@ adminRouter.get('/students/converted', asyncHandler(async (_request, response) =
     `SELECT u.id, u.name, u.email
      FROM users u
      JOIN leads l ON l.converted_user_id = u.id
-     WHERE u.role = 'STUDENT' AND l.status = 'CONVERTED'
+     JOIN lead_stages stage ON stage.code = l.status
+     WHERE u.role = 'STUDENT' AND stage.enrolled
      ORDER BY u.name ASC, u.id ASC`,
   )
   response.json({ students: result.rows })
@@ -101,10 +111,11 @@ adminRouter.post('/lessons', asyncHandler(async (request, response) => {
   const client = await pool.connect()
   try {
     await client.query('BEGIN')
-    const userResult = await client.query<{ id: number; role: 'STUDENT' | 'ADMIN'; lead_id: number | null; lead_status: string | null }>(
-      `SELECT u.id, u.role, l.id AS lead_id, l.status AS lead_status
+    const userResult = await client.query<{ id: number; role: 'STUDENT' | 'ADMIN'; lead_id: number | null; enrolled: boolean | null }>(
+      `SELECT u.id, u.role, l.id AS lead_id, stage.enrolled
        FROM users u
        LEFT JOIN leads l ON l.converted_user_id = u.id
+       LEFT JOIN lead_stages stage ON stage.code = l.status
        WHERE u.id = $1
        FOR UPDATE OF u`,
       [input.studentId],
@@ -113,7 +124,8 @@ adminRouter.post('/lessons', asyncHandler(async (request, response) => {
     if (!student) throw new AppError(404, 'USER_NOT_FOUND', 'Usuário não encontrado.')
     if (student.role !== 'STUDENT') throw new AppError(422, 'USER_NOT_STUDENT', 'A aula regular só pode ser atribuída a um aluno.')
     if (!student.lead_id) throw new AppError(409, 'STUDENT_WITHOUT_LEAD', 'O aluno não possui um lead associado.')
-    if (student.lead_status !== 'CONVERTED') throw new AppError(409, 'STUDENT_NOT_CONVERTED', 'A aula regular exige um aluno com lead convertido.')
+    await assertCanBook(client,input.studentId)
+    if (!student.enrolled) throw new AppError(409, 'STUDENT_NOT_CONVERTED', 'A aula regular exige um aluno com lead convertido.')
 
     const slotResult = await client.query<{
       id: number
@@ -137,8 +149,10 @@ adminRouter.post('/lessons', asyncHandler(async (request, response) => {
        RETURNING id`,
       [slot.id, input.studentId],
     )
+    await queueCalendarBooking(client, bookingResult.rows[0]!.id)
     await client.query('COMMIT')
     await notificationService.sendBookingConfirmation(bookingResult.rows[0]!.id)
+    void syncCalendar(bookingResult.rows[0]!.id)
     response.status(201).json({
       lesson: {
         id: slot.id,
@@ -226,8 +240,9 @@ adminRouter.patch('/schedule/:id', asyncHandler(async (request, response) => {
       const booking = await client.query<{ student_id: number }>('SELECT student_id FROM lesson_bookings WHERE slot_id = $1', [slotId])
       const studentId = booking.rows[0]?.student_id
       if (studentId) {
-        await ensureLeadForUser(client, studentId, 'SCHEDULE', 'SCHEDULED')
-        const leadId = await ensureLeadForUser(client, studentId, 'SCHEDULE', 'TRIAL_COMPLETED')
+        const change = { origin: 'LESSON_COMPLETED' as const, actorId: request.auth!.userId }
+        await ensureLeadForUser(client, studentId, 'SCHEDULE', 'SCHEDULED', change)
+        const leadId = await ensureLeadForUser(client, studentId, 'SCHEDULE', 'TRIAL_COMPLETED', change)
         await recordAnalyticsEvent(client, { eventName: 'trial_completed', userId: studentId, leadId, metadata: { slotId } })
       }
     }

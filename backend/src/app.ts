@@ -9,7 +9,10 @@ import { config } from './config.js'
 import { errorHandler, notFoundHandler } from './http/errors.js'
 import { scheduleRouter } from './schedule/routes.js'
 import { analyticsRouter } from './analytics/routes.js'
+import { leadMessageRouter } from './leads/messageRoutes.js'
 import { leadsRouter } from './leads/routes.js'
+import { plansRouter, ownPlanRouter } from './plans/routes.js'
+import { billingRouter } from './billing/routes.js'
 import { accountRouter } from './account/routes.js'
 
 export function createApp() {
@@ -22,10 +25,14 @@ export function createApp() {
 
   app.get('/api/health', (_request, response) => response.json({ status: 'ok' }))
   app.use('/api/auth', authRouter)
+  app.use('/api/account/plan', ownPlanRouter)
   app.use('/api/account', accountRouter)
+  app.use('/api/plans', plansRouter)
   app.use('/api/leads', leadsRouter)
+  app.use('/api/lead-messages', leadMessageRouter)
   app.use('/api/analytics', analyticsRouter)
   app.use('/api/schedule', scheduleRouter)
+  app.use('/api/billing', billingRouter)
   app.use('/api/bookings', bookingsRouter)
   app.use('/api/admin', adminRouter)
 
